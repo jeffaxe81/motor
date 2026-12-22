@@ -22,6 +22,16 @@ O contexto representa a identidade da aplicação chamadora, não o usuário fin
 - `X-Correlation-Id`: opcional (8–160 caracteres ASCII alfanuméricos ou _.:-); ausente/inválido resulta em UUID gerado pelo serviço.
 - Encerramento por SIGINT/SIGTERM: fecha o servidor, aguarda requisições e encerra o pool; ultrapassar 10s resulta em saída não zero.
 
+## Homologação técnica independente
+
+O workflow Qualidade executa instalação congelada, auditoria, TypeScript, Vitest, build e a prova do serviço compilado (processo Node, HTTP pela interface loopback e PostgreSQL efêmero). Para reproduzir somente em um PostgreSQL descartável local dedicado chamado `asset_inventory_test`:
+
+1. Execute `pnpm install --frozen-lockfile` e `pnpm build`.
+2. Configure explicitamente `INVENTORY_SMOKE_DATABASE_URL` com a URL do banco de TESTE em `127.0.0.1` (sem opções de conexão), nunca a URL de produção.
+3. Execute `pnpm test:standalone`. O teste cria namespace aleatório isolado, aplica as migrations nele, valida `search_path` e remove somente esse namespace, mesmo em caso de falha. Não executa nenhum destino real de Outbox.
+
+A prova cobre readiness 503/200 com schema incompleto/completo e conexão indisponível, tokens e permissões de dois tenants, spoofing de headers, concorrência otimista, SIGTERM/restart, persistência, rotação de credencial e retry/deduplicação de Outbox com receptor sintético durável. A etapa deve terminar com sucesso no SHA candidato.
+
 ## Critérios de aceite restantes
 
-Validar instalação congelada, check/build, testes Vitest e integração real com PostgreSQL descartável; testar readiness com banco indisponível e schema incompleto, acesso com dois tenants, negativas de credencial e permissão, parada/reinicialização. Validar HTTPS, segredos, rotação e limites no ambiente selecionado antes de considerar produção.
+Após comprovar a CI no candidato: homologar no ambiente independente selecionado (infraestrutura, HTTPS, segredos/rotação, autorização, limites, observabilidade, backup/restore e rollback); validar o destino real e seu contrato de confirmação do Outbox. A prova efêmera não substitui homologação operacional, aceite humano ou autorização de produção. NO-GO: nenhuma promoção, tag final, deploy, grant ou migration real automática.

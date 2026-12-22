@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyRequest } from "fastify";
 import { AssetService, type AssetServiceDependencies } from "../application/assetService.js";
 import type { AssetRepository } from "../application/assetRepository.js";
-import { AssetError, type AssetRequestContext } from "../domain/asset.js";
+import { AssetError, validationError, type AssetRequestContext } from "../domain/asset.js";
 
 export type AssetContextResolver = (request: FastifyRequest) => AssetRequestContext | Promise<AssetRequestContext>;
 export interface BuildAssetAppOptions { repository: AssetRepository; resolveContext: AssetContextResolver; serviceDependencies?: AssetServiceDependencies; readiness?: () => Promise<void>; }
@@ -19,9 +19,19 @@ export function buildAssetApp(options: BuildAssetAppOptions) {
   const service = new AssetService(options.repository, options.serviceDependencies);
   app.setErrorHandler((error, request, reply) => {
     const correlationId = correlationIdFrom(request);
-    if (error instanceof AssetError) {
-      if (error.httpStatus === 401) reply.header("www-authenticate", "Bearer");
-      return reply.status(error.httpStatus).send({ envelopeVersion: "1", correlationId, error: { code: error.code, message: error.message, retryable: false } });
+    // Fastify rejects these inputs before routing. Preserve their client-error
+    // status without disclosing raw parser messages or arbitrary error details.
+    const codes = Fastify.errorCodes;
+    let clientError: AssetError | undefined;
+    if (error instanceof AssetError) clientError = error;
+    else if (error instanceof codes.FST_ERR_CTP_INVALID_JSON_BODY ||
+        error instanceof codes.FST_ERR_CTP_EMPTY_JSON_BODY ||
+        error instanceof codes.FST_ERR_CTP_INVALID_CONTENT_LENGTH) clientError = validationError();
+    else if (error instanceof codes.FST_ERR_CTP_BODY_TOO_LARGE) clientError = new AssetError("validation.payload_too_large", "Request body is too large", 413);
+    else if (error instanceof codes.FST_ERR_CTP_INVALID_MEDIA_TYPE) clientError = new AssetError("validation.unsupported_media_type", "Unsupported media type", 415);
+    if (clientError) {
+      if (clientError.httpStatus === 401) reply.header("www-authenticate", "Bearer");
+      return reply.status(clientError.httpStatus).send({ envelopeVersion: "1", correlationId, error: { code: clientError.code, message: clientError.message, retryable: false } });
     }
     request.log.error({ err: error, correlationId }, "Unhandled asset API error");
     return reply.status(500).send({ envelopeVersion: "1", correlationId, error: { code: "internal.error", message: "Internal server error", retryable: false } });

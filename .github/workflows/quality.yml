@@ -37,7 +37,7 @@ jobs:
         run: corepack enable
 
       - name: Instalar dependências
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Publicar lockfile inicial
         if: ${{ hashFiles('pnpm-lock.yaml') != '' }}
@@ -57,3 +57,8 @@ jobs:
 
       - name: Gerar build
         run: pnpm build
+
+      - name: Homologar serviço compilado e Outbox em PostgreSQL descartável
+        env:
+          INVENTORY_SMOKE_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: pnpm test:standalone
