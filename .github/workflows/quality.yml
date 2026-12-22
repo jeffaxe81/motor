@@ -3,7 +3,7 @@ name: Qualidade
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "integration/v1-finalization"]
 
 jobs:
   quality:

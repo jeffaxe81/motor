@@ -3,7 +3,7 @@ name: Reprodutibilidade
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "integration/v1-finalization"]
 
 jobs:
   frozen-lockfile:

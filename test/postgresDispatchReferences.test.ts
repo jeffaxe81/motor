@@ -22,4 +22,14 @@ suite("M10 PostgreSQL dispatch references",()=>{
     const rows=await pool!.query("SELECT reference_type,reference_id,idempotency_key FROM asset_dispatch_references WHERE asset_id=$1",[asset.id]);
     expect(rows.rows).toEqual([{reference_type:"occurrence",reference_id:"dispatch-occurrence:77",idempotency_key:"tenant-a:occ:77"}]);
   });
+
+  it("rejects conflicting concurrent reference receipts in PostgreSQL",async()=>{
+    const service=await loadSubject();
+    const asset=await service.create(context,{code:"PG-D-RACE",name:"Poste",assetType:"poste",status:"ativo",technicalData:{}});
+    const results=await Promise.allSettled(Array.from({length:12},(_,i)=>service.linkDispatchReference(context,asset.id,{referenceType:"occurrence",referenceId:`occurrence:${i}`,source:"dispatch",idempotencyKey:"concurrent-key"})));
+    expect(results.filter(x=>x.status==="fulfilled")).toHaveLength(1);
+    expect(results.filter(x=>x.status==="rejected")).toHaveLength(11);
+    for(const result of results)if(result.status==="rejected")expect(result.reason).toMatchObject({code:"validation.invalid"});
+    expect(await service.listDispatchReferences(context,asset.id)).toHaveLength(1);
+  });
 });

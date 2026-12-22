@@ -22,4 +22,18 @@ suite("M11 PostgreSQL telemetry",()=>{
     const rows=await pool!.query("SELECT event_id,event_version,event_type,relevant,payload FROM asset_telemetry WHERE asset_id=$1",[asset.id]);
     expect(rows.rows).toEqual([{event_id:"evt-pg-001",event_version:"1",event_type:"temperature.alert",relevant:true,payload:{celsius:83.2}}]);
   });
+
+  it("rejects conflicting concurrent telemetry and accepts JSONB key reordering",async()=>{
+    const service=await loadSubject();
+    const asset=await service.create(context,{code:"PG-TEL-RACE",name:"Sensor",assetType:"sensor",status:"ativo",technicalData:{}});
+    const input={eventId:"evt-pg-race",eventVersion:"1",eventType:"temperature.alert",occurredAt:"2026-09-12T17:00:00.000Z",source:"iot-gateway",relevant:true};
+    const results=await Promise.allSettled(Array.from({length:12},(_,i)=>service.recordTelemetry(context,asset.id,{...input,payload:{z:i,a:{y:2,x:1}}})));
+    const wins=results.filter(x=>x.status==="fulfilled");
+    expect(wins).toHaveLength(1);
+    for(const result of results)if(result.status==="rejected")expect(result.reason).toMatchObject({code:"validation.invalid"});
+    const rows=await service.listTelemetry(context,asset.id);
+    expect(rows).toHaveLength(1);
+    const replay=await service.recordTelemetry(context,asset.id,{...input,payload:{a:{x:1,y:2},z:rows[0]!.payload.z}});
+    expect(replay.id).toBe(rows[0]!.id);
+  });
 });
