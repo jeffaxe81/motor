@@ -13,10 +13,19 @@ Produto separado do Sistema de Despacho, responsável pelo cadastro, prontuário
 ## Roadmap atual
 
 - M0 — Fundação, contratos e isolamento: concluída no repositório `jeffaxe81/dispatch` como contrato de integração;
-- M1 — Identidade e cadastro técnico do ativo: em execução neste repositório.
+- M1 a M12 — Cadastro, histórico, geolocalização, busca, timeline, evidências, inspeções, manutenção, relações, referências, telemetria e indicadores: implementados; homologação V1.0 independente em andamento.
 
 ## Stack inicial
 
 Node.js 24, TypeScript, Fastify, Zod, PostgreSQL com Drizzle ORM e Vitest.
 
 Nenhuma migration real, deploy ou grant produtivo é executado automaticamente.
+
+## Serviço HTTP independente (sem frontend)
+
+1. Instale as dependências com `pnpm install --frozen-lockfile` e compile com `pnpm build` (Node.js 24).
+2. Provisione o PostgreSQL e as migrations existentes separadamente, com acesso dedicado ao Inventário.
+3. Configure `DATABASE_URL`, `INVENTORY_CLIENTS_JSON` e, opcionalmente, `INVENTORY_HOST` / `INVENTORY_PORT` conforme o runbook [V1.0](docs/operations/standalone-service.md). Não use segredos no Git.
+4. Execute `pnpm start`. Por padrão escuta somente em 127.0.0.1:8080. O backend hospedeiro chama `/api/v1/...` com credencial de serviço e mantém seu próprio frontend.
+
+`/health/live` indica que o processo responde; `/health/ready` verifica conectividade e disponibilidade das tabelas sem retornar dados. A prontidão não substitui a homologação completa.

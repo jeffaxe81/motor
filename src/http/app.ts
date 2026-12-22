@@ -1,21 +1,40 @@
+import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyRequest } from "fastify";
 import { AssetService, type AssetServiceDependencies } from "../application/assetService.js";
 import type { AssetRepository } from "../application/assetRepository.js";
 import { AssetError, type AssetRequestContext } from "../domain/asset.js";
 
 export type AssetContextResolver = (request: FastifyRequest) => AssetRequestContext | Promise<AssetRequestContext>;
-export interface BuildAssetAppOptions { repository: AssetRepository; resolveContext: AssetContextResolver; serviceDependencies?: AssetServiceDependencies; }
-function correlationIdFrom(request: FastifyRequest): string { const header = request.headers["x-correlation-id"]; return typeof header === "string" && header.trim() ? header.trim() : request.id; }
+export interface BuildAssetAppOptions { repository: AssetRepository; resolveContext: AssetContextResolver; serviceDependencies?: AssetServiceDependencies; readiness?: () => Promise<void>; }
+export function correlationIdFrom(request: FastifyRequest): string {
+  const header = request.headers["x-correlation-id"];
+  const raw = request.raw.rawHeaders;
+  let count = 0;
+  for (let i = 0; i < raw.length; i += 2) if (raw[i]?.toLowerCase() === "x-correlation-id") count++;
+  return count === 1 && typeof header === "string" && /^[A-Za-z0-9_.:-]{8,160}$/.test(header) ? header : request.id;
+}
 
 export function buildAssetApp(options: BuildAssetAppOptions) {
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, genReqId: () => randomUUID(), requestIdHeader: false });
   const service = new AssetService(options.repository, options.serviceDependencies);
   app.setErrorHandler((error, request, reply) => {
     const correlationId = correlationIdFrom(request);
-    if (error instanceof AssetError) return reply.status(error.httpStatus).send({ envelopeVersion: "1", correlationId, error: { code: error.code, message: error.message, retryable: false } });
+    if (error instanceof AssetError) {
+      if (error.httpStatus === 401) reply.header("www-authenticate", "Bearer");
+      return reply.status(error.httpStatus).send({ envelopeVersion: "1", correlationId, error: { code: error.code, message: error.message, retryable: false } });
+    }
     request.log.error({ err: error, correlationId }, "Unhandled asset API error");
     return reply.status(500).send({ envelopeVersion: "1", correlationId, error: { code: "internal.error", message: "Internal server error", retryable: false } });
   });
+  if (options.readiness) {
+    const check = options.readiness;
+    app.get("/health/live", async (_request, reply) => reply.header("cache-control", "no-store").send({ status: "ok" }));
+    app.get("/health/ready", async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      try { await check(); return reply.send({ status: "ready" }); }
+      catch { return reply.status(503).send({ status: "unavailable" }); }
+    });
+  }
   app.get("/api/v1/inventory/indicators", async request => { const context = await options.resolveContext(request); return service.inventoryIndicators(context); });
   app.post("/api/v1/assets", async (request, reply) => { const context = await options.resolveContext(request); const asset = await service.create(context, request.body); return reply.status(201).send(asset); });
   app.get("/api/v1/assets", async request => { const context = await options.resolveContext(request); return service.search(context, request.query); });
