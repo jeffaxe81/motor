@@ -53,6 +53,7 @@ export type AssetDispatchReferenceInput = z.infer<typeof assetDispatchReferenceI
 export type AssetTelemetryInput = z.infer<typeof assetTelemetryInputSchema>;
 
 export interface Asset { id: string; tenantId: string; code: string; name: string; assetType: string; status: string; technicalData: Record<string, unknown>; version: number; createdAt: Date; createdBy: string; updatedAt: Date; updatedBy: string; }
+export interface InventoryIndicators { totalAssets: number; assetsByStatus: Record<string, number>; maintenanceRecords: number; maintenanceTotalCost: number; finalizedInspections: number; }
 export interface AssetSearchResult { items: Asset[]; page: number; pageSize: number; total: number; totalPages: number; }
 export interface AssetLocation { tenantId: string; assetId: string; latitude: number; longitude: number; source: string; updatedAt: Date; updatedBy: string; correlationId: string; }
 export interface AssetEvidence { id: string; tenantId: string; assetId: string; kind: AssetEvidenceInput["kind"]; fileName: string; mediaType: AssetEvidenceInput["mediaType"]; sizeBytes: number; storageKey: string; sha256: string; source: string; signatureReference?: string; createdAt: Date; createdBy: string; correlationId: string; valid: boolean; }

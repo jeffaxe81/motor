@@ -1,7 +1,8 @@
 import type {
   Asset, AssetAuditEntry, AssetBounds, AssetDispatchReference, AssetEvidence, AssetInspection, AssetLocation,
-  AssetMaintenance, AssetRelation, AssetSearchInput, AssetSearchResult, AssetTelemetry, AssetVersionSnapshot,
+  AssetMaintenance, AssetRelation, AssetSearchInput, AssetSearchResult, AssetTelemetry, AssetVersionSnapshot, InventoryIndicators,
 } from "../domain/asset.js";
+import { assertAssetMutation } from "../application/assetMutationInvariant.js";
 import { codeConflictError } from "../domain/asset.js";
 import type { AssetRepository, AssetUpdateResult } from "../application/assetRepository.js";
 
@@ -38,6 +39,21 @@ export class InMemoryAssetRepository implements AssetRepository {
   async findById(tenantId: string, assetId: string): Promise<Asset | null> { const asset = this.assets.get(assetKey(tenantId, assetId)); return asset ? cloneAsset(asset) : null; }
   async findByCode(tenantId: string, code: string): Promise<Asset | null> { const id = this.codes.get(codeKey(tenantId, code)); return id ? this.findById(tenantId, id) : null; }
   async search(tenantId: string, input: AssetSearchInput): Promise<AssetSearchResult> { const query = input.query?.toLocaleLowerCase(); const filtered = [...this.assets.values()].filter(asset => asset.tenantId === tenantId).filter(asset => !input.assetType || asset.assetType === input.assetType).filter(asset => !input.status || asset.status === input.status).filter(asset => !query || [asset.code, asset.name, asset.assetType, asset.status, JSON.stringify(asset.technicalData)].some(value => value.toLocaleLowerCase().includes(query))).sort((a,b)=>a.code.localeCompare(b.code)||a.id.localeCompare(b.id)); const total=filtered.length; const offset=(input.page-1)*input.pageSize; return {items:filtered.slice(offset,offset+input.pageSize).map(cloneAsset),page:input.page,pageSize:input.pageSize,total,totalPages:total===0?0:Math.ceil(total/input.pageSize)}; }
+  async inventoryIndicators(tenantId:string):Promise<InventoryIndicators>{
+    // No awaits before the snapshot is assembled, so concurrent writes cannot interleave.
+    const counts=new Map<string,number>();
+    let totalAssets=0, maintenanceRecords=0, maintenanceTotalCost=0, finalizedInspections=0;
+    for(const asset of this.assets.values()){
+      if(asset.tenantId!==tenantId)continue;
+      totalAssets++;
+      counts.set(asset.status,(counts.get(asset.status)??0)+1);
+      const key=assetKey(tenantId,asset.id);
+      for(const record of this.maintenance.get(key)??[]){maintenanceRecords++;maintenanceTotalCost+=record.totalCost;}
+      for(const inspection of this.inspections.get(key)??[]){if(inspection.status==="finalized")finalizedInspections++;}
+    }
+    return{totalAssets,assetsByStatus:Object.fromEntries(counts),maintenanceRecords,
+      maintenanceTotalCost:Number(maintenanceTotalCost.toFixed(2)),finalizedInspections};
+  }
   async listHistory(tenantId: string, assetId: string): Promise<AssetVersionSnapshot[]> { return (this.versions.get(assetKey(tenantId, assetId)) ?? []).map(cloneSnapshot); }
   async addEvidence(evidence: AssetEvidence): Promise<AssetEvidence> { const key=assetKey(evidence.tenantId,evidence.assetId); const items=this.evidence.get(key)??[]; items.push(cloneEvidence(evidence)); this.evidence.set(key,items); return cloneEvidence(evidence); }
   async listEvidence(tenantId: string, assetId: string): Promise<AssetEvidence[]> { return (this.evidence.get(assetKey(tenantId,assetId))??[]).map(cloneEvidence).sort((a,b)=>a.createdAt.getTime()-b.createdAt.getTime()||a.id.localeCompare(b.id)); }
@@ -56,8 +72,8 @@ export class InMemoryAssetRepository implements AssetRepository {
   async setLocation(location: AssetLocation): Promise<AssetLocation> { const stored=cloneLocation(location); this.locations.set(assetKey(location.tenantId,location.assetId),stored); return cloneLocation(stored); }
   async findLocation(tenantId: string, assetId: string): Promise<AssetLocation | null> { const location=this.locations.get(assetKey(tenantId,assetId)); return location?cloneLocation(location):null; }
   async findLocationsByBounds(tenantId: string,bounds:AssetBounds):Promise<AssetLocation[]>{return [...this.locations.values()].filter(l=>l.tenantId===tenantId&&l.latitude>=bounds.minLatitude&&l.latitude<=bounds.maxLatitude&&l.longitude>=bounds.minLongitude&&l.longitude<=bounds.maxLongitude).sort((a,b)=>a.assetId.localeCompare(b.assetId)).map(cloneLocation);}
-  async create(asset: Asset,audit:AssetAuditEntry):Promise<Asset>{const index=codeKey(asset.tenantId,asset.code);if(this.codes.has(index))throw codeConflictError();const stored=cloneAsset(asset);const key=assetKey(asset.tenantId,asset.id);this.assets.set(key,stored);this.codes.set(index,asset.id);this.audit.push(cloneAudit(audit));this.versions.set(key,[snapshotFor(stored,audit)]);return cloneAsset(stored);}
-  async update(tenantId:string,assetId:string,expectedVersion:number,nextAsset:Asset,audit:AssetAuditEntry):Promise<AssetUpdateResult>{const key=assetKey(tenantId,assetId);const current=this.assets.get(key);if(!current)return{status:"not_found"};if(current.version!==expectedVersion)return{status:"version_conflict"};const nextCodeIndex=codeKey(tenantId,nextAsset.code);const conflictingId=this.codes.get(nextCodeIndex);if(conflictingId&&conflictingId!==assetId)return{status:"code_conflict"};if(nextAsset.code!==current.code){this.codes.delete(codeKey(tenantId,current.code));this.codes.set(nextCodeIndex,assetId);}const stored=cloneAsset(nextAsset);this.assets.set(key,stored);this.audit.push(cloneAudit(audit));const history=this.versions.get(key)??[];history.push(snapshotFor(stored,audit));this.versions.set(key,history);return{status:"updated",asset:cloneAsset(stored)};}
+  async create(asset: Asset,audit:AssetAuditEntry):Promise<Asset>{assertAssetMutation(asset,audit,{tenantId:asset.tenantId,assetId:asset.id,version:1,action:"created"});const index=codeKey(asset.tenantId,asset.code);if(this.codes.has(index))throw codeConflictError();const stored=cloneAsset(asset);const key=assetKey(asset.tenantId,asset.id);this.assets.set(key,stored);this.codes.set(index,asset.id);this.audit.push(cloneAudit(audit));this.versions.set(key,[snapshotFor(stored,audit)]);return cloneAsset(stored);}
+  async update(tenantId:string,assetId:string,expectedVersion:number,nextAsset:Asset,audit:AssetAuditEntry):Promise<AssetUpdateResult>{assertAssetMutation(nextAsset,audit,{tenantId,assetId,version:expectedVersion+1,action:"updated"});const key=assetKey(tenantId,assetId);const current=this.assets.get(key);if(!current)return{status:"not_found"};if(current.version!==expectedVersion)return{status:"version_conflict"};const nextCodeIndex=codeKey(tenantId,nextAsset.code);const conflictingId=this.codes.get(nextCodeIndex);if(conflictingId&&conflictingId!==assetId)return{status:"code_conflict"};if(nextAsset.code!==current.code){this.codes.delete(codeKey(tenantId,current.code));this.codes.set(nextCodeIndex,assetId);}const stored=cloneAsset(nextAsset);this.assets.set(key,stored);this.audit.push(cloneAudit(audit));const history=this.versions.get(key)??[];history.push(snapshotFor(stored,audit));this.versions.set(key,history);return{status:"updated",asset:cloneAsset(stored)};}
   async listAudit(tenantId:string,assetId:string):Promise<AssetAuditEntry[]>{return this.audit.filter(e=>e.tenantId===tenantId&&e.assetId===assetId).map(cloneAudit);}
   async countAssets():Promise<number>{return this.assets.size;}
 }

@@ -12,6 +12,7 @@ import type {
   AssetSearchResult,
   AssetTelemetry,
   AssetVersionSnapshot,
+  InventoryIndicators,
 } from "../domain/asset.js";
 
 export type AssetUpdateResult =
@@ -24,6 +25,8 @@ export interface AssetRepository {
   findById(tenantId: string, assetId: string): Promise<Asset | null>;
   findByCode(tenantId: string, code: string): Promise<Asset | null>;
   search(tenantId: string, input: AssetSearchInput): Promise<AssetSearchResult>;
+  /** Optional aggregate optimized for a single consistent snapshot. */
+  inventoryIndicators?(tenantId: string): Promise<InventoryIndicators>;
   listHistory(tenantId: string, assetId: string): Promise<AssetVersionSnapshot[]>;
   addEvidence(evidence: AssetEvidence): Promise<AssetEvidence>;
   listEvidence(tenantId: string, assetId: string): Promise<AssetEvidence[]>;

@@ -6,6 +6,7 @@ export type {
   AssetCreateInput,
   AssetRequestContext,
   AssetUpdateInput,
+  InventoryIndicators,
 } from "./domain/asset.js";
 export { AssetError } from "./domain/asset.js";
 export { buildAssetApp } from "./http/app.js";
