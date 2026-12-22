@@ -29,3 +29,7 @@ Nenhuma migration real, deploy ou grant produtivo é executado automaticamente.
 4. Execute `pnpm start`. Por padrão escuta somente em 127.0.0.1:8080. O backend hospedeiro chama `/api/v1/...` com credencial de serviço e mantém seu próprio frontend.
 
 `/health/live` indica que o processo responde; `/health/ready` verifica conectividade e disponibilidade das tabelas sem retornar dados. A prontidão não substitui a homologação completa.
+
+## Publicação de eventos
+
+O worker Outbox possui reserva persistente, reenvio e confirmação atômica. A [operação de entrega](docs/operations/outbox-delivery.md) exige migração explícita e um publisher autorizado por tenant. Não há transmissão externa habilitada por padrão.

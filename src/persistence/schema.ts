@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   doublePrecision,
   foreignKey,
   index,
@@ -112,6 +114,23 @@ export const assetEventOutbox = pgTable(
     }).onDelete("restrict"),
     index("asset_event_outbox_pending_idx").on(table.publishedAt, table.id),
     index("asset_event_outbox_tenant_asset_idx").on(table.tenantId, table.assetId, table.assetVersion),
+  ],
+);
+
+export const assetEventOutboxDelivery = pgTable(
+  "asset_event_outbox_delivery",
+  {
+    outboxId: integer("outbox_id").primaryKey(),
+    leaseToken: uuid("lease_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true, mode: "date" }),
+    attemptCount: integer("attempt_count").notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true, mode: "date" }),
+    lastFailureAt: timestamp("last_failure_at", { withTimezone: true, mode: "date" }),
+  },
+  table => [
+    foreignKey({ name: "asset_outbox_delivery_event_fk", columns: [table.outboxId], foreignColumns: [assetEventOutbox.id] }).onDelete("restrict"),
+    check("asset_outbox_delivery_lease_pair_chk", sql`(${table.leaseToken} IS NULL) = (${table.leaseExpiresAt} IS NULL)`),
+    check("asset_outbox_delivery_attempt_count_chk", sql`${table.attemptCount} >= 1`),
   ],
 );
 

@@ -12,3 +12,6 @@ export { AssetError } from "./domain/asset.js";
 export { buildAssetApp } from "./http/app.js";
 export type { AssetContextResolver, BuildAssetAppOptions } from "./http/app.js";
 export { PostgresAssetRepository } from "./persistence/postgresAssetRepository.js";
+export { OutboxWorker } from "./application/outbox.js";
+export type { InventoryOutboxEvent, OutboxClaim, OutboxStore, OutboxPublisher, OutboxRunResult, OutboxWorkerOptions } from "./application/outbox.js";
+export { PostgresOutboxStore } from "./persistence/postgresOutboxStore.js";
