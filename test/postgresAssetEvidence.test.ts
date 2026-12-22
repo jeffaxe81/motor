@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Pool } from "pg";
+import type { Pool } from "pg";
+import { createPostgresTestFixture, type PostgresTestFixture } from "./helpers/postgresFixture.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { AssetService } from "../src/application/assetService.js";
 
@@ -13,18 +14,14 @@ const migrations = [
 ];
 
 let pool: Pool | null = null;
+let fixture: PostgresTestFixture | undefined;
 
 async function loadSubject() {
   if (!databaseUrl) throw new Error("DATABASE_URL is required for PostgreSQL integration tests");
   const { PostgresAssetRepository } = await import("../src/persistence/postgresAssetRepository.js");
-  pool = new Pool({ connectionString: databaseUrl });
+  fixture = await createPostgresTestFixture(databaseUrl);
+  pool = fixture.pool;
 
-  await pool.query("DROP TABLE IF EXISTS asset_evidence");
-  await pool.query("DROP TABLE IF EXISTS asset_locations");
-  await pool.query("DROP TABLE IF EXISTS asset_event_outbox");
-  await pool.query("DROP TABLE IF EXISTS asset_versions");
-  await pool.query("DROP TABLE IF EXISTS asset_audit_log");
-  await pool.query("DROP TABLE IF EXISTS assets");
   for (const migrationPath of migrations) {
     await pool.query(await fs.readFile(path.resolve(process.cwd(), migrationPath), "utf8"));
   }
@@ -39,8 +36,10 @@ async function loadSubject() {
 }
 
 afterEach(async () => {
-  if (pool) await pool.end();
+  const current = fixture;
+  fixture = undefined;
   pool = null;
+  await current?.dispose();
 });
 
 const suite = databaseUrl ? describe : describe.skip;

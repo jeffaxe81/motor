@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Pool } from "pg";
+import type { Pool } from "pg";
+import { createPostgresTestFixture, type PostgresTestFixture } from "./helpers/postgresFixture.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { AssetService } from "../src/application/assetService.js";
 
@@ -10,19 +11,16 @@ const m2MigrationPath = path.resolve(process.cwd(), "drizzle/0001_m2_asset_histo
 const databaseUrl = process.env.DATABASE_URL;
 
 let pool: Pool | null = null;
+let fixture: PostgresTestFixture | undefined;
 
 async function loadSubject() {
   if (!databaseUrl) throw new Error("DATABASE_URL is required for PostgreSQL integration tests");
   const { PostgresAssetRepository } = await import(repositoryModulePath);
-  pool = new Pool({ connectionString: databaseUrl });
+  fixture = await createPostgresTestFixture(databaseUrl);
+  pool = fixture.pool;
   const m1Migration = await fs.readFile(m1MigrationPath, "utf8");
   const m2Migration = await fs.readFile(m2MigrationPath, "utf8");
 
-  await pool.query("DROP TABLE IF EXISTS asset_locations");
-  await pool.query("DROP TABLE IF EXISTS asset_event_outbox");
-  await pool.query("DROP TABLE IF EXISTS asset_versions");
-  await pool.query("DROP TABLE IF EXISTS asset_audit_log");
-  await pool.query("DROP TABLE IF EXISTS assets");
   await pool.query(m1Migration);
   await pool.query(m2Migration);
 
@@ -37,8 +35,10 @@ async function loadSubject() {
 }
 
 afterEach(async () => {
-  if (pool) await pool.end();
+  const current = fixture;
+  fixture = undefined;
   pool = null;
+  await current?.dispose();
 });
 
 const context = (tenantId: string) => ({

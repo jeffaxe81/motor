@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Pool } from "pg";
+import type { Pool } from "pg";
+import { createPostgresTestFixture, type PostgresTestFixture } from "./helpers/postgresFixture.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { AssetService } from "../src/application/assetService.js";
 
@@ -14,24 +15,24 @@ const migrations = [
   "drizzle/0005_m8_asset_maintenance.sql",
 ];
 let pool: Pool | null = null;
+let fixture: PostgresTestFixture | undefined;
 
 async function loadSubject() {
   if (!databaseUrl) throw new Error("DATABASE_URL is required for PostgreSQL integration tests");
   const { PostgresAssetRepository } = await import("../src/persistence/postgresAssetRepository.js");
-  pool = new Pool({ connectionString: databaseUrl });
-  await pool.query("DROP TABLE IF EXISTS asset_maintenance");
-  await pool.query("DROP TABLE IF EXISTS asset_inspections");
-  await pool.query("DROP TABLE IF EXISTS asset_evidence");
-  await pool.query("DROP TABLE IF EXISTS asset_locations");
-  await pool.query("DROP TABLE IF EXISTS asset_event_outbox");
-  await pool.query("DROP TABLE IF EXISTS asset_versions");
-  await pool.query("DROP TABLE IF EXISTS asset_audit_log");
-  await pool.query("DROP TABLE IF EXISTS assets");
+  fixture = await createPostgresTestFixture(databaseUrl);
+  pool = fixture.pool;
+
   for (const migrationPath of migrations) await pool.query(await fs.readFile(path.resolve(process.cwd(), migrationPath), "utf8"));
   let id = 0;
   return new AssetService(new PostgresAssetRepository(pool), { now: () => new Date("2026-09-12T21:30:00.000Z"), generateId: () => `92000000-0000-4000-8000-${String(++id).padStart(12, "0")}` });
 }
-afterEach(async () => { if (pool) await pool.end(); pool = null; });
+afterEach(async () => {
+  const current = fixture;
+  fixture = undefined;
+  pool = null;
+  await current?.dispose();
+});
 const suite = databaseUrl ? describe : describe.skip;
 const context = { tenantId: "tenant-a", userId: "user-pg-m8", correlationId: "corr-pg-m8-0001", permissions: ["assets:read", "assets:write"] };
 

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Pool } from "pg";
+import type { Pool } from "pg";
+import { createPostgresTestFixture, type PostgresTestFixture } from "./helpers/postgresFixture.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { AssetService } from "../src/application/assetService.js";
 
@@ -9,16 +10,14 @@ const m1 = path.resolve(process.cwd(), "drizzle/0000_m1_assets.sql");
 const m2 = path.resolve(process.cwd(), "drizzle/0001_m2_asset_history.sql");
 const m3 = path.resolve(process.cwd(), "drizzle/0002_m3_asset_locations.sql");
 let pool: Pool | null = null;
+let fixture: PostgresTestFixture | undefined;
 
 async function loadSubject() {
   if (!databaseUrl) throw new Error("DATABASE_URL is required for PostgreSQL integration tests");
   const { PostgresAssetRepository } = await import("../src/persistence/postgresAssetRepository.js");
-  pool = new Pool({ connectionString: databaseUrl });
-  await pool.query("DROP TABLE IF EXISTS asset_locations");
-  await pool.query("DROP TABLE IF EXISTS asset_event_outbox");
-  await pool.query("DROP TABLE IF EXISTS asset_versions");
-  await pool.query("DROP TABLE IF EXISTS asset_audit_log");
-  await pool.query("DROP TABLE IF EXISTS assets");
+  fixture = await createPostgresTestFixture(databaseUrl);
+  pool = fixture.pool;
+
   await pool.query(await fs.readFile(m1, "utf8"));
   await pool.query(await fs.readFile(m2, "utf8"));
   await pool.query(await fs.readFile(m3, "utf8"));
@@ -33,8 +32,10 @@ async function loadSubject() {
 }
 
 afterEach(async () => {
-  if (pool) await pool.end();
+  const current = fixture;
+  fixture = undefined;
   pool = null;
+  await current?.dispose();
 });
 
 const context = (tenantId: string) => ({

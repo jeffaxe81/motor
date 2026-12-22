@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Pool } from "pg";
+import type { Pool } from "pg";
+import { createPostgresTestFixture, type PostgresTestFixture } from "./helpers/postgresFixture.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { AssetService } from "../src/application/assetService.js";
 
@@ -10,6 +11,7 @@ const m2MigrationPath = path.resolve(process.cwd(), "drizzle/0001_m2_asset_histo
 const databaseUrl = process.env.DATABASE_URL;
 
 let pool: Pool | null = null;
+let fixture: PostgresTestFixture | undefined;
 
 async function applyOptionalM2Migration(target: Pool) {
   try {
@@ -24,13 +26,9 @@ async function applyOptionalM2Migration(target: Pool) {
 async function loadSubject() {
   if (!databaseUrl) throw new Error("DATABASE_URL is required for PostgreSQL integration tests");
   const { PostgresAssetRepository } = await import(repositoryModulePath);
-  pool = new Pool({ connectionString: databaseUrl });
+  fixture = await createPostgresTestFixture(databaseUrl);
+  pool = fixture.pool;
 
-  await pool.query("DROP TABLE IF EXISTS asset_locations");
-  await pool.query("DROP TABLE IF EXISTS asset_event_outbox");
-  await pool.query("DROP TABLE IF EXISTS asset_versions");
-  await pool.query("DROP TABLE IF EXISTS asset_audit_log");
-  await pool.query("DROP TABLE IF EXISTS assets");
   await pool.query(await fs.readFile(m1MigrationPath, "utf8"));
   await applyOptionalM2Migration(pool);
 
@@ -44,8 +42,10 @@ async function loadSubject() {
 }
 
 afterEach(async () => {
-  if (pool) await pool.end();
+  const current = fixture;
+  fixture = undefined;
   pool = null;
+  await current?.dispose();
 });
 
 const context = {
@@ -69,7 +69,7 @@ suite("M2 PostgreSQL history", () => {
   it("provides the asset_versions and asset_event_outbox tables", async () => {
     await loadSubject();
     const result = await pool!.query(
-      "SELECT to_regclass('public.asset_versions') AS versions, to_regclass('public.asset_event_outbox') AS outbox",
+      "SELECT to_regclass('asset_versions') AS versions, to_regclass('asset_event_outbox') AS outbox",
     );
 
     expect(result.rows[0]).toEqual({
