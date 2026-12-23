@@ -44,3 +44,11 @@ As variáveis `pool`, `publisher`, `configuredTenant`, `metrics` e `stopControll
 ## Critérios de aceite
 
 Homologar migração/rollback transacional em schema descartável, concorrência de múltiplos workers, recuperação de lease vencida, ordem por ativo, retry, isolamento por tenant, falha de confirmação e deduplicação do destino. A migração é aditiva; não remover a tabela de estado de entrega durante operação, pois isso perde reservas e histórico de tentativas. Desabilitar os workers antes de qualquer reversão autorizada.
+
+## Publisher REST para o AXE Despacho (NO_GO)
+
+O módulo `DispatchOutboxPublisher` é o transporte concreto para o consumidor transacional M15. Rota fixa `POST /api/v1/inventory/outbox/events`, Bearer dedicado por organização, JSON do evento original. Não use o token REST de leitura/escrita do Inventário nesse sentido da integração. Destinos somente origem HTTPS ou HTTP em loopback literal de laboratório; redirecionamentos recusados.
+
+A confirmação deve ser HTTP 200 JSON (até 4 KiB) com exatamente `ackVersion: "1"`, `receipt: "durable"`, `tenantId`, `eventId`, `bodySha256` (SHA-256 dos bytes JSON recebidos) e `status` ("processed", "duplicate" ou "ignored"). Falha, timeout, conflito, ACK divergente ou cancelamento não confirmam o Outbox; o worker reage com retry/backoff existente, preservando eventId. Limite do envelope de transporte: 2 MiB; excedentes não são descartados. O Despacho aplica as transações em banco MySQL M15 dedicado; não altera estado de ocorrência.
+
+Execução opcional, **somente homologação**: `pnpm build && pnpm outbox:dispatch` com as cinco variáveis da seção Outbox em `.env.example`. Exige opt-in, não roda em NODE_ENV=production, exige PostgreSQL local dedicado `asset_inventory_test` ou `asset_inventory_homologation` via INVENTORY_OUTBOX_DATABASE_URL (migrations provisionadas explicitamente). Uma instância lógica por tenant/destino. Autenticação, destino e tenant vêm da configuração, não do evento. A chave é guardada apenas no cofre do Motor, e o digest SHA-256 correspondente é provisionado no Despacho. Não adicionar worker ao processo REST nem habilitar o serviço externo por padrão. SIGINT/SIGTERM interrompe o worker, sem ACK indevido. Sem grant, deploy ou migration produtiva; NO_GO.

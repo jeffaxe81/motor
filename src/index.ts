@@ -15,3 +15,4 @@ export { PostgresAssetRepository } from "./persistence/postgresAssetRepository.j
 export { OutboxWorker } from "./application/outbox.js";
 export type { InventoryOutboxEvent, OutboxClaim, OutboxStore, OutboxPublisher, OutboxRunResult, OutboxWorkerOptions } from "./application/outbox.js";
 export { PostgresOutboxStore } from "./persistence/postgresOutboxStore.js";
+export { DispatchOutboxPublisher } from "./adapters/dispatchOutboxPublisher.js";

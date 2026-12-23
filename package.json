@@ -15,7 +15,8 @@
     "test:standalone": "node --test scripts/standalone-smoke.test.mjs",
     "build": "tsc -p tsconfig.build.json",
     "db:generate": "drizzle-kit generate",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "outbox:dispatch": "node dist/dispatchOutboxMain.js"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
