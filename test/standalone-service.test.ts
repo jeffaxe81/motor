@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseServiceConfig, resolveServiceIdentity } from "../src/runtime/serviceConfig.js";
-import { buildAssetApp, correlationIdFrom } from "../src/http/app.js";
-import { AssetError } from "../src/domain/asset.js";
+import { buildAssetApp } from "../src/http/app.js";
+import { resolveStandaloneContext } from "../src/runtime/serviceContext.js";
 import { InMemoryAssetRepository } from "../src/adapters/inMemoryAssetRepository.js";
 
 const a = "A".repeat(43);
@@ -37,11 +37,7 @@ describe("independent inventory service", () => {
     let available = true;
     const app = buildAssetApp({
       repository: new InMemoryAssetRepository(),
-      resolveContext: request => {
-        const identity = resolveServiceIdentity(config, request.headers.authorization, request.raw.rawHeaders);
-        if (!identity) throw new AssetError("authentication.required", "Authentication required", 401);
-        return { ...identity, correlationId: correlationIdFrom(request) };
-      },
+      resolveContext: request => resolveStandaloneContext(config, request),
       readiness: async () => { if (!available) throw new Error("sensitive connection detail"); },
     });
     try {
@@ -58,6 +54,12 @@ describe("independent inventory service", () => {
       const other = { authorization: "Bearer " + b, "x-tenant-id": "tenant-a", "x-permissions": "assets:write" };
       expect((await app.inject({ method: "GET", url: "/api/v1/assets/" + id, headers: other })).statusCode).toBe(404);
       expect((await app.inject({ method: "POST", url: "/api/v1/assets", headers: other, payload: { code: "B-1", name: "Sensor", assetType: "sensor", status: "active", technicalData: {} } })).statusCode).toBe(403);
+      const assertion = { authorization: "Bearer " + a, "x-inventory-expected-tenant": "tenant-b" };
+      const link = { referenceType: "occurrence", referenceId: "OCC-1", source: "dispatch", idempotencyKey: "tenant-a:occurrence:OCC-1" };
+      expect((await app.inject({ method: "POST", url: "/api/v1/assets/" + id + "/dispatch-references", headers: assertion, payload: link })).statusCode).toBe(403);
+      expect((await app.inject({ method: "GET", url: "/api/v1/assets/" + id + "/dispatch-references", headers: { authorization: "Bearer " + a } })).json()).toEqual([]);
+      expect((await app.inject({ method: "GET", url: "/api/v1/assets", headers: { ...assertion, "x-inventory-expected-tenant": ["tenant-a", "tenant-a"] } })).statusCode).toBe(403);
+      expect((await app.inject({ method: "POST", url: "/api/v1/assets/" + id + "/dispatch-references", headers: { ...assertion, "x-inventory-expected-tenant": "tenant-a" }, payload: link })).statusCode).toBe(201);
       const denied = await app.inject({ method: "GET", url: "/api/v1/assets", headers: { "x-correlation-id": "x" } });
       expect(denied.json().correlationId).toMatch(/^[a-f0-9-]{36}$/);
     } finally { await app.close(); }

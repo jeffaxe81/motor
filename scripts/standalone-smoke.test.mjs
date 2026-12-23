@@ -135,6 +135,12 @@ test("compiled standalone HTTP and durable Outbox on disposable PostgreSQL", { t
     assert.equal((await service.request(assetPath, { token: b, headers: { "x-tenant-id": "tenant-a", "x-permissions": "assets:write" } })).status, 404);
     assert.equal((await service.request(assetPath, { token: readOnly, method: "PATCH", body: { expectedVersion: 1, status: "maintenance" } })).status, 403);
     assert.equal((await service.request(assetPath, { token: readOnly })).status, 200);
+    const link = { referenceType: "occurrence", referenceId: "OCC-SMOKE", source: "dispatch", idempotencyKey: "tenant-a:occurrence:OCC-SMOKE" };
+    const linksPath = assetPath + "/dispatch-references";
+    assert.equal((await service.request(linksPath, { token: a, method: "POST", body: link, headers: { "x-inventory-expected-tenant": "tenant-b" } })).status, 403);
+    assert.deepEqual((await service.request(linksPath, { token: a })).body, []);
+    // The assertion also protects write commands before the repository is invoked.
+    assert.equal((await service.request(assetPath, { token: a, headers: { "x-inventory-expected-tenant": "tenant-a" } })).status, 200);
     const changed = await service.request(assetPath, { token: a, method: "PATCH", body: { expectedVersion: 1, status: "maintenance" } });
     assert.equal(changed.status, 200);
     assert.equal(changed.body.version, 2);

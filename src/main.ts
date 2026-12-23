@@ -1,8 +1,8 @@
 import { Pool, type QueryConfig } from "pg";
-import { buildAssetApp, correlationIdFrom } from "./http/app.js";
-import { AssetError } from "./domain/asset.js";
+import { buildAssetApp } from "./http/app.js";
 import { PostgresAssetRepository } from "./persistence/postgresAssetRepository.js";
-import { parseServiceConfig, resolveServiceIdentity } from "./runtime/serviceConfig.js";
+import { parseServiceConfig } from "./runtime/serviceConfig.js";
+import { resolveStandaloneContext } from "./runtime/serviceContext.js";
 
 async function main(): Promise<void> {
   const config = parseServiceConfig(process.env);
@@ -11,11 +11,7 @@ async function main(): Promise<void> {
   pool.on("error", () => console.error("Inventory database idle connection failed"));
   const app = buildAssetApp({
     repository: new PostgresAssetRepository(pool),
-    resolveContext: request => {
-      const identity = resolveServiceIdentity(config, request.headers.authorization, request.raw.rawHeaders);
-      if (!identity) throw new AssetError("authentication.required", "Authentication required", 401);
-      return { ...identity, correlationId: correlationIdFrom(request) };
-    },
+    resolveContext: request => resolveStandaloneContext(config, request),
     readiness: async () => {
       // Check required tables and SELECT privileges without retrieving data or running migrations.
       await pool.query({ text: `SELECT (SELECT 1 FROM assets LIMIT 0), (SELECT 1 FROM asset_audit_log LIMIT 0),
